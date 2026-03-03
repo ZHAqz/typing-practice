@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>打字练习系统</title>
+    <!-- 引入 Chart.js 用于绘制速度曲线 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* 全局样式 */
+        body { font-family: 'Microsoft YaHei', sans-serif; margin: 0; padding: 0; background-color: #f5f6fa; color: #333; }
+        .hidden { display: none !important; }
+        button { cursor: pointer; padding: 10px 20px; font-size: 16px; border: 2px solid #333; background: #fff; border-radius: 5px; transition: all 0.2s; }
+        button:hover { background: #333; color: #fff; }
+
+        /* ======== 导入界面样式 ======== */
+        #import-screen { width: 800px; margin: 50px auto; }
+        .title { text-align: center; font-size: 28px; margin-bottom: 20px; }
+        .box { border: 4px solid #000; padding: 20px; margin-bottom: 20px; background: #fff; }
+        
+        .file-select { display: flex; justify-content: center; align-items: center; height: 100px; border: 2px dashed #ccc; cursor: pointer; position: relative; }
+        .file-select input[type="file"] { position: absolute; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .file-select span { color: #999; font-size: 18px; }
+
+        .toolbar { display: flex; align-items: center; margin-bottom: 10px; font-size: 16px; }
+        .toolbar input[type="checkbox"] { width: 20px; height: 20px; margin-left: 10px; border: 2px solid #000; }
+
+        #editor-area { width: 100%; height: 250px; font-size: 16px; border: none; outline: none; resize: none; color: #666; }
+        
+        .start-btn-container { text-align: center; }
+        .start-btn-container button { width: 100%; height: 60px; font-size: 20px; font-weight: bold; }
+
+        /* ======== 练习界面样式 ======== */
+        #practice-screen { width: 95vw; max-width: 1400px; margin: 20px auto; display: flex; flex-direction: column; height: 90vh; }
+        
+        /* 顶部状态栏 */
+        #top-bar { display: flex; justify-content: space-around; padding: 15px; font-size: 18px; font-weight: bold; background: #fff; border: 2px solid #eee; margin-bottom: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .stat-value { color: #e74c3c; margin-left: 5px; }
+
+        /* 主体三栏布局 */
+        #main-layout { display: flex; flex: 1; gap: 20px; overflow: hidden; }
+        .panel { border: 4px solid #000; background: #fff; border-radius: 4px; padding: 15px; overflow-y: auto; }
+
+        /* 左侧鸟瞰图 */
+        #minimap-panel { width: 20%; font-size: 8px; line-height: 1.5; color: #ccc; word-wrap: break-word; position: relative; }
+        .mini-correct { color: #333; }
+        .mini-wrong { color: #e74c3c; }
+
+        /* 中间打字区 */
+        #typing-panel { width: 60%; font-size: 24px; line-height: 2; word-wrap: break-word; position: relative; cursor: text; }
+        #typing-panel span { border-radius: 2px; }
+        .char-untyped { color: #bbb; }
+        .char-correct { color: #333; background-color: #e8f5e9; }
+        .char-wrong { color: #e74c3c; background-color: #ffebee; text-decoration: underline; }
+        .char-active { border-bottom: 3px solid #3498db; background-color: #e1f5fe; }
+
+        /* 右侧控制区 */
+        #right-panel { width: 20%; display: flex; flex-direction: column; gap: 20px; }
+        .chart-container { border: 4px solid #000; padding: 10px; background: #fff; height: 200px; }
+        .control-btn { padding: 15px; font-size: 18px; font-weight: bold; text-align: center; border: 4px solid #000; }
+
+        /* 隐藏输入框跟随光标 */
+        #hidden-input { 
+            position: absolute; 
+            opacity: 0; 
+            width: 24px; 
+            height: 36px; 
+            z-index: 1; 
+            border: none; 
+            padding: 0; 
+            margin: 0;
+            outline: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="import-screen">
+        <div class="title">导入文章</div>
+        <div class="box file-select">
+            <input type="file" id="file-input" accept=".txt">
+            <span>选择文件 (点击从电脑中选择文本文件上传)</span>
+        </div>
+        <div class="toolbar">
+            <span>编辑</span>
+            <span style="margin-left: 30px;">保留标点符号</span>
+            <input type="checkbox" id="keep-punctuation" checked>
+        </div>
+        <div class="box">
+            <textarea id="editor-area" placeholder="在这里编辑导入的文本文件，或直接粘贴内容..."></textarea>
+        </div>
+        <div class="box start-btn-container" style="padding: 0; border: none;">
+            <button id="start-btn" style="border: 4px solid #000;">开始练习 (点击后跳转到打字练习界面)</button>
+        </div>
+    </div>
+
+
+    <div id="practice-screen" class="hidden">
+        <div id="top-bar">
+            <div>平均速度: <span class="stat-value" id="stat-avg-speed">0</span> 字/分</div>
+            <div>练习时长: <span class="stat-value" id="stat-time">00:00</span></div>
+            <div>退格次数: <span class="stat-value" id="stat-backspace">0</span></div>
+            <div>打字进度: <span class="stat-value" id="stat-progress">0%</span></div>
+        </div>
+        <div id="main-layout">
+            <div id="minimap-panel" class="panel">
+                <div id="minimap-display"></div>
+            </div>
+            <div id="typing-panel" class="panel" onclick="document.getElementById('hidden-input').focus()">
+                <div id="text-display"></div>
+                <input type="text" id="hidden-input" autocomplete="off">
+            </div>
+            <div id="right-panel">
+                <div class="chart-container">
+                    <canvas id="speed-chart"></canvas>
+                </div>
+                <button id="pause-btn" class="control-btn">暂停练习</button>
+                <button id="end-btn" class="control-btn">结束练习</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* --- 变量声明 --- */
+        let targetText = "";
+        
+        // 【关键性能优化变量】缓存DOM和上次的文本，避免重复运算
+        let charSpans =[]; 
+        let miniSpans =[];
+        let prevTypedText = ""; 
+        
+        // 状态变量
+        let timerInterval = null;
+        let chartInterval = null;
+        let isPaused = false;
+        let isComposing = false; 
+        let timeElapsed = 0; 
+        let backspaceCount = 0;
+        
+        // 速度计算相关
+        let lastTypedCount = 0; 
+        let speedData = [];
+        let chartLabels =[];
+        let speedChart = null;
+
+        /* --- DOM 元素获取 --- */
+        const importScreen = document.getElementById('import-screen');
+        const fileInput = document.getElementById('file-input');
+        const editorArea = document.getElementById('editor-area');
+        const keepPuncCheckbox = document.getElementById('keep-punctuation');
+        const startBtn = document.getElementById('start-btn');
+        
+        const practiceScreen = document.getElementById('practice-screen');
+        const textDisplay = document.getElementById('text-display');
+        const minimapDisplay = document.getElementById('minimap-display');
+        const typingPanel = document.getElementById('typing-panel');
+        const minimapPanel = document.getElementById('minimap-panel');
+        const hiddenInput = document.getElementById('hidden-input');
+        const pauseBtn = document.getElementById('pause-btn');
+        const endBtn = document.getElementById('end-btn');
+
+        const statAvgSpeed = document.getElementById('stat-avg-speed');
+        const statTime = document.getElementById('stat-time');
+        const statBackspace = document.getElementById('stat-backspace');
+        const statProgress = document.getElementById('stat-progress');
+
+        /* ================= 导入界面逻辑 ================= */
+        fileInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                editorArea.value = e.target.result;
+            };
+            reader.readAsText(file);
+        });
+
+        function filterPunctuation(text) {
+            return text.replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '');
+        }
+
+        startBtn.addEventListener('click', function() {
+            let rawText = editorArea.value.trim();
+            if (!rawText) {
+                alert("请输入或导入文章内容！");
+                return;
+            }
+            rawText = rawText.replace(/\s+/g, '');
+            targetText = keepPuncCheckbox.checked ? rawText : filterPunctuation(rawText);
+
+            if(targetText.length === 0) {
+                alert("过滤后没有可用字符，请检查文本！");
+                return;
+            }
+
+            importScreen.classList.add('hidden');
+            practiceScreen.classList.remove('hidden');
+            
+            initPractice();
+        });
+
+
+        /* ================= 练习界面逻辑 ================= */
+
+        function initPractice() {
+            let htmlStr = '';
+            for (let i = 0; i < targetText.length; i++) {
+                htmlStr += `<span class="char-untyped">${targetText[i]}</span>`;
+            }
+            textDisplay.innerHTML = htmlStr;
+            minimapDisplay.innerHTML = htmlStr; 
+
+            // 【性能核心1】只在最开始获取一次 DOM 节点并存入数组，以后不再去 DOM 树里捞针
+            charSpans = Array.from(textDisplay.childNodes);
+            miniSpans = Array.from(minimapDisplay.childNodes);
+            prevTypedText = ""; 
+
+            hiddenInput.value = '';
+            hiddenInput.maxLength = targetText.length;
+            backspaceCount = 0;
+            timeElapsed = 0;
+            isPaused = false;
+            isComposing = false;
+            speedData = [];
+            chartLabels =[];
+            lastTypedCount = 0;
+            
+            statAvgSpeed.innerText = "0";
+            statTime.innerText = "00:00";
+            statBackspace.innerText = "0";
+            statProgress.innerText = "0%";
+
+            typingPanel.scrollTo({ top: 0 });
+            minimapPanel.scrollTo({ top: 0 });
+
+            initChart();
+            hiddenInput.focus();
+            startTimers();
+            
+            // 触发第一次更新
+            updateDisplay();
+        }
+
+        hiddenInput.addEventListener('compositionstart', function() {
+            isComposing = true;
+        });
+
+        hiddenInput.addEventListener('compositionend', function() {
+            isComposing = false;
+            updateDisplay(); 
+        });
+
+        hiddenInput.addEventListener('input', function() {
+            if (isPaused) return;
+            if (!isComposing) {
+                updateDisplay();
+            }
+        });
+
+        hiddenInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Backspace') {
+                backspaceCount++;
+                statBackspace.innerText = backspaceCount;
+            }
+        });
+
+        // 更新画面显示状态 (全新差异化极速渲染逻辑)
+        function updateDisplay() {
+            const typedText = hiddenInput.value;
+            
+            // 1. 快速计算正确率 (纯字符串对比，不涉及 DOM，速度极快)
+            let correctCount = 0;
+            for (let i = 0; i < typedText.length; i++) {
+                if (typedText[i] === targetText[i]) correctCount++;
+            }
+
+            // 【性能核心2】找出前后两次打字的差异起点，跳过前面完全一样的内容
+            let diffStart = 0;
+            while (diffStart < prevTypedText.length && 
+                   diffStart < typedText.length && 
+                   prevTypedText[diffStart] === typedText[diffStart]) {
+                diffStart++;
+            }
+
+            // 计算需要更新的范围：只需要更新发生变化的字 + 光标后的一格即可
+            const maxLen = Math.max(prevTypedText.length, typedText.length) + 1;
+            const limit = Math.min(maxLen, targetText.length);
+
+            for (let i = diffStart; i < limit; i++) {
+                const charSpan = charSpans[i];
+                const miniSpan = miniSpans[i];
+
+                if (!charSpan) continue; // 安全拦截
+
+                let expectedClass = 'char-untyped';
+                let expectedMiniClass = 'char-untyped';
+                let expectedText = targetText[i];
+
+                if (i < typedText.length) {
+                    if (typedText[i] === targetText[i]) {
+                        expectedClass = 'char-correct';
+                        expectedMiniClass = 'mini-correct';
+                    } else {
+                        expectedClass = 'char-wrong';
+                        expectedMiniClass = 'mini-wrong';
+                        expectedText = typedText[i]; 
+                    }
+                } else if (i === typedText.length) {
+                    expectedClass = 'char-untyped char-active';
+                }
+
+                // 【性能核心3】只有当字体的状态真正发生了改变时，才去触发浏览器的渲染
+                if (charSpan.className !== expectedClass) charSpan.className = expectedClass;
+                if (charSpan.innerText !== expectedText) charSpan.innerText = expectedText;
+                if (miniSpan.className !== expectedMiniClass) miniSpan.className = expectedMiniClass;
+
+                // 仅当处理到光标位置时，才移动输入法跟随框和滚动条
+                if (i === typedText.length) {
+                    hiddenInput.style.top = charSpan.offsetTop + 'px';
+                    hiddenInput.style.left = charSpan.offsetLeft + 'px';
+
+                    const targetScrollTop = charSpan.offsetTop - typingPanel.clientHeight * 0.3;
+                    typingPanel.scrollTo({ top: Math.max(0, targetScrollTop), behavior: 'smooth' });
+
+                    const miniOffset = miniSpan.offsetTop;
+                    minimapPanel.scrollTo({ top: Math.max(0, miniOffset - minimapPanel.clientHeight * 0.3), behavior: 'smooth' });
+                }
+            }
+
+            // 更新本次状态作为下一次对比的基准
+            prevTypedText = typedText;
+
+            // 更新状态栏
+            const progress = ((typedText.length / targetText.length) * 100).toFixed(1);
+            statProgress.innerText = `${progress}%`;
+
+            if (timeElapsed > 0) {
+                const avgSpeed = Math.round((correctCount / timeElapsed) * 60);
+                statAvgSpeed.innerText = avgSpeed;
+            }
+
+            if (typedText.length === targetText.length && typedText.length > 0) {
+                finishPractice();
+            }
+        }
+
+        /* ==== 计时器与图表逻辑 ==== */
+        function startTimers() {
+            timerInterval = setInterval(() => {
+                if (isPaused) return;
+                timeElapsed++;
+                
+                const m = Math.floor(timeElapsed / 60).toString().padStart(2, '0');
+                const s = (timeElapsed % 60).toString().padStart(2, '0');
+                statTime.innerText = `${m}:${s}`;
+            }, 1000);
+
+            chartInterval = setInterval(() => {
+                if (isPaused) return;
+                
+                const currentTypedCount = hiddenInput.value.length;
+                const charsTypedInInterval = currentTypedCount - lastTypedCount;
+                const instantSpeed = Math.max(0, charsTypedInInterval * 30); 
+                
+                speedData.push(instantSpeed);
+                const m = Math.floor(timeElapsed / 60).toString().padStart(2, '0');
+                const s = (timeElapsed % 60).toString().padStart(2, '0');
+                chartLabels.push(`${m}:${s}`);
+
+                if (speedData.length > 30) {
+                    speedData.shift();
+                    chartLabels.shift();
+                }
+
+                speedChart.update();
+                lastTypedCount = currentTypedCount;
+
+            }, 2000);
+        }
+
+        function stopTimers() {
+            clearInterval(timerInterval);
+            clearInterval(chartInterval);
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('speed-chart').getContext('2d');
+            if (speedChart) {
+                speedChart.destroy(); 
+            }
+            speedChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: chartLabels,
+                    datasets:[{
+                        label: '瞬时速度 (字/分)',
+                        data: speedData,
+                        borderColor: '#3498db',
+                        backgroundColor: 'rgba(52, 152, 219, 0.2)',
+                        borderWidth: 2,
+                        tension: 0.4,
+                        fill: true,
+                        pointRadius: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales: {
+                        y: { beginAtZero: true, suggestedMax: 100 },
+                        x: { display: false }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+
+        pauseBtn.addEventListener('click', function() {
+            isPaused = !isPaused;
+            if (isPaused) {
+                pauseBtn.innerText = "恢复练习";
+                hiddenInput.blur(); 
+                document.getElementById('typing-panel').style.opacity = '0.5';
+            } else {
+                pauseBtn.innerText = "暂停练习";
+                hiddenInput.focus();
+                document.getElementById('typing-panel').style.opacity = '1';
+            }
+        });
+
+        endBtn.addEventListener('click', function() {
+            if(confirm("确定要结束本次练习吗？")) {
+                finishPractice();
+            }
+        });
+
+        function finishPractice() {
+            stopTimers();
+            hiddenInput.blur();
+            alert(`练习结束！\n用时: ${statTime.innerText}\n平均速度: ${statAvgSpeed.innerText} 字/分\n退格次数: ${backspaceCount}`);
+            practiceScreen.classList.add('hidden');
+            importScreen.classList.remove('hidden');
+            editorArea.value = ''; 
+        }
+    </script>
+</body>
+</html>
